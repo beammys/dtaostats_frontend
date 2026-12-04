@@ -6,17 +6,28 @@ import { prepare, body, esc, dateUtc } from './render.js';
 import { viewFromPath, pageName, DEFAULT_VIEW } from './columns.js';
 import { makeFilter } from './filter.js';
 import { run } from './tty.js';
+import { detail } from './detail.js';
 
 const params = new URLSearchParams(location.search);
 const FILES = { json: 'dtaostats.json', csv: 'dtaostats.csv' };
 const STALE_AFTER = 15 * 60; // seconds; older data turns the date red
 const PROMPT_LINE = '<span>(.venv) root@dtaostats.io:/var/www/html# </span>';
 
+// Saved in the browser: pins and columns survive a reload; the address
+// carries them too, so a view can be shared.
+const saved = (() => {
+  try { return JSON.parse(localStorage.getItem('dtaostats') || '{}'); } catch { return {}; }
+})();
+const list = (p, fn) => (p === null ? undefined : p.split(',').filter(Boolean).map(fn));
 const state = {
   view: viewFromPath(location.pathname),
   grep: params.get('grep') ?? '',
   watch: watchSeconds(params.get('watch')),
+  cols: list(params.get('cols'), String) ?? saved.cols ?? null,
+  pins: list(params.get('pin'), Number) ?? saved.pins ?? [],
 };
+let sel = null; // subnet under the keyboard cursor
+let order = []; // subnets in the order on screen
 let snap = null; // prepared snapshot on screen
 let meta = {}; // per file: {ok, status, source, modified}
 let checkedAt = 0; // ms
@@ -120,7 +131,8 @@ function draw() {
   if (snap) {
     let filter = null;
     try { filter = makeFilter(state.grep); } catch { /* checked when typed */ }
-    html = body(snap, state.view, { origin: location.origin, filter, grep: state.grep });
+    html = body(snap, state.view, { origin: location.origin, filter, grep: state.grep, cols: state.cols, pins: state.pins });
+    order = [...html.matchAll(/<i id="sn(\d+)"/g)].map((m) => Number(m[1]));
   } else {
     html = `<span>(.venv) root@dtaostats.io:/var/www/html# date --utc</span>\n` +
       `<b>${dateUtc(Date.now() / 1000)}</b>\n` +
@@ -132,6 +144,7 @@ function draw() {
     `<kbd id="tty">${esc(typed)}</kbd><s class="cursor"> </s>` + html.slice(at + PROMPT_LINE.length);
   document.body.innerHTML = html;
   markDate();
+  markSelection(false);
   markTarget(!drawn);
   if (drawn) window.scrollTo(0, y);
   drawn = true;
@@ -159,6 +172,33 @@ function markDate() {
   b.title = `block #${snap.block ?? '-'}, data written ${age !== undefined ? Math.round(age) + ' s ago' : 'at an unknown time'}` +
     (error ? `; last check failed: ${error}` : '') + ' (type stat)';
   b.className = error || age > STALE_AFTER ? 'problem' : '';
+}
+
+/** The keyboard cursor: the selected line looks hovered. */
+function markSelection(scroll) {
+  if (sel !== null && !order.includes(sel)) sel = null;
+  if (sel === null) return;
+  const el = document.getElementById('sn' + sel);
+  el?.classList.add('sel');
+  if (scroll) el?.scrollIntoView({ block: 'nearest' });
+}
+
+function select(sn) {
+  if (sel !== null) document.getElementById('sn' + sel)?.classList.remove('sel');
+  sel = sn;
+  markSelection(true);
+}
+
+/** Pins, columns and grep go into the address and the browser's storage. */
+function remember() {
+  const q = new URLSearchParams(location.search);
+  const set = (k, v) => (v ? q.set(k, v) : q.delete(k));
+  set('grep', state.grep);
+  set('cols', state.cols?.join(','));
+  set('pin', state.pins.join(','));
+  const s = q.toString();
+  history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + location.hash);
+  try { localStorage.setItem('dtaostats', JSON.stringify({ cols: state.cols, pins: state.pins })); } catch { /* private mode */ }
 }
 
 function drawTyped() {
@@ -210,18 +250,25 @@ document.addEventListener('click', (e) => {
 });
 
 window.addEventListener('popstate', () => {
-  const view = viewFromPath(location.pathname);
-  if (pageName(view) === pageName(state.view)) return; // only the #snN changed
-  state.view = view;
+  const q = new URLSearchParams(location.search);
+  const next = {
+    view: viewFromPath(location.pathname),
+    grep: q.get('grep') ?? '',
+    cols: list(q.get('cols'), String) ?? null,
+    pins: list(q.get('pin'), Number) ?? [],
+  };
+  if (JSON.stringify(next) === JSON.stringify({ view: state.view, grep: state.grep, cols: state.cols, pins: state.pins })) return; // only the #snN changed
+  Object.assign(state, next);
   draw();
 });
 
 // ---- the command line -----------------------------------------------------
 
 async function submit(line) {
+  commanding = false;
   if (line.trim()) typedLines.push(line);
   typedPos = typedLines.length;
-  const res = run(line, state, statLines);
+  const res = run(line, state, { stat: statLines, show: (sn) => (snap ? detail(snap, sn) : ['show: no data yet']) });
   const echo = `${PROMPT_LINE}${esc(line)}\n` + res.out.map((l) => esc(l) + '\n').join('');
   session = res.clear ? [] : [...session, echo].slice(-20);
   const viewChanged = pageName(res.state.view) !== pageName(state.view);
@@ -229,6 +276,7 @@ async function submit(line) {
   typed = '';
   if (viewChanged) go(state.view);
   else draw();
+  remember();
   if (res.refresh) {
     await load();
     draw();
@@ -237,21 +285,44 @@ async function submit(line) {
   document.getElementById('tty')?.scrollIntoView({ block: 'nearest' });
 }
 
+// With an empty prompt some keys move around the lines, as in less or vi;
+// ":" or any other key starts a command, after which every key types.
+let commanding = false;
+const NAV = {
+  j: () => step(1), ArrowDown: () => step(1),
+  k: () => step(-1), ArrowUp: () => step(-1),
+  g: () => select(order[0] ?? null),
+  G: () => select(order.at(-1) ?? null),
+  o: () => sel !== null && submit(`show ${sel}`),
+  Enter: () => sel !== null && submit(`show ${sel}`),
+  p: () => sel !== null && submit(`${state.pins.includes(sel) ? 'unpin' : 'pin'} ${sel}`),
+  '?': () => submit('help'),
+  ':': () => { commanding = true; },
+  '/': () => { typed = 'grep '; },
+  Escape: () => {
+    select(null);
+    if (state.grep) { state.grep = ''; draw(); remember(); }
+  },
+};
+
+function step(d) {
+  if (!order.length) return;
+  const i = order.indexOf(sel);
+  select(order[i < 0 ? (d > 0 ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, i + d))]);
+}
+
 document.addEventListener('keydown', (e) => {
   // leave browser shortcuts alone, but let AltGr (ctrl+alt on Windows) type @ | [ ] { }
   if ((e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState?.('AltGraph')) return;
-  if (!typed && e.target.closest?.('a')) return; // Enter on a focused link follows it
-  if (e.key === 'Enter') submit(typed);
+  const editing = typed !== '' || commanding;
+  if (!editing && e.target.closest?.('a') && e.key === 'Enter') return; // a focused link follows
+  if (!editing && NAV[e.key]) NAV[e.key]();
+  else if (e.key === 'Enter') submit(typed);
   else if (e.key === 'Backspace') typed = typed.slice(0, -1);
-  else if (e.key === 'Escape') {
-    typed = '';
-    if (state.grep) { state.grep = ''; draw(); }
-  } else if (e.key === 'ArrowUp' && typedLines.length) typed = typedLines[(typedPos = Math.max(0, typedPos - 1))];
-  else if (e.key === 'ArrowDown' && typedLines.length) {
-    typedPos = Math.min(typedLines.length, typedPos + 1);
-    typed = typedLines[typedPos] ?? '';
-  } else if (e.key === '/' && !typed) typed = 'grep ';
-  else if (e.key === ' ' && !typed) return; // let the space bar scroll
+  else if (e.key === 'Escape') { typed = ''; commanding = false; }
+  else if (e.key === 'ArrowUp' && typedLines.length) typed = typedLines[(typedPos = Math.max(0, typedPos - 1))];
+  else if (e.key === 'ArrowDown' && typedLines.length) typed = typedLines[(typedPos = Math.min(typedLines.length, typedPos + 1))] ?? '';
+  else if (e.key === ' ' && !editing) return; // let the space bar scroll
   else if (e.key.length === 1) typed += e.key;
   else return;
   e.preventDefault();

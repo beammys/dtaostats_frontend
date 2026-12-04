@@ -43,7 +43,7 @@ test('CSV parsing copes with CRLF, quotes, blank lines and unknown columns', () 
 
 test('JSON alone: every line is drawn, CSV-only columns print "-"', () => {
   const snap = prepare(merge(fromJson(read(CAP, 'dtaostats.json')), null));
-  const out = rows(snap, viewFromPath('/'));
+  const out = rows(snap, viewFromPath('/')).lines;
   assert.equal(out.length, 132);
   const line = out.find((r) => r.sn === 93).html;
   assert.match(line, /6\.1890/); // eqpr worked out from the pool
@@ -56,14 +56,14 @@ test('JSON alone: every line is drawn, CSV-only columns print "-"', () => {
 test('CSV alone: every line is drawn, in CSV order of ties, with no block', () => {
   const snap = prepare(merge(null, fromCsv(read(CAP, 'dtaostats.csv'))));
   const html = body(snap, viewFromPath('/'));
-  assert.equal(rows(snap, viewFromPath('/')).length, 132);
+  assert.equal(rows(snap, viewFromPath('/')).lines.length, 132);
   assert.match(html, /block #-: τ in pools: 1881808\.0 total/);
 });
 
 test('either file alone gives the same numbers as both for the columns it has', () => {
   const { snap } = load(CAP);
-  const both = rows(prepare(snap), viewFromPath('snd.html'));
-  const csvOnly = rows(prepare(merge(null, fromCsv(read(CAP, 'dtaostats.csv')))), viewFromPath('snd.html'));
+  const both = rows(prepare(snap), viewFromPath('snd.html')).lines;
+  const csvOnly = rows(prepare(merge(null, fromCsv(read(CAP, 'dtaostats.csv')))), viewFromPath('snd.html')).lines;
   // without a block the markers go, the rest is the same
   const strip = (h) => h.replace(/<u title="[^"]*(immun|old)[^"]*">(💀|\+)<\/u>(&nbsp;)?/, '&nbsp;&nbsp;');
   assert.deepEqual(csvOnly.map((r) => r.html), both.map((r) => strip(r.html)));

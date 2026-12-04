@@ -37,6 +37,17 @@ export const HEADER_TAIL = ' ';
 
 export const BY_KEY = new Map(COLUMNS.map((c) => [c.key, c]));
 
+// The parts of a line, for `cols`: key, header label, the page it sorts by.
+export const GROUPS = [
+  ['sn', 'SN', 'sn'], ['price', 'tr.price', 'price'], ['mprice', 'm.price', 'mprice'], ['dereg', 'dereg', null],
+  ['low', 'low price  low%', 'low_price'], ['eqprice', 'eqpr', 'eqprice'], ['tao_in', 'τ in', 'tao_in'],
+  ['alpha_in', 'kαin', 'alpha_in'], ['alpha_held', 'kαheld/prot', 'alpha_held'], ['burned', 'kαbrnd burn%', 'alpha_burned'],
+  ['ratio', 'αin:αheld', 'ratio'], ['tao_locked', 'τlocked', 'tao_locked'], ['dereg_excess', 'τde', 'dereg_excess'],
+  ['liq', 'liq price   ratio', 'liq_price'], ['root_prop', 'prop', 'root_prop'], ['apy', 'DPY  WPY   FPY    APY', 'apy'],
+  ['price_drop', 'd/w/4w pricedrop', 'price_drop'], ['net_yield', '4w yld', 'net_yield'], ['miner_burn', 'burn%', 'miner_burn'],
+  ['est_yield', '4w est', 'est_yield'],
+].map(([key, label, sort]) => ({ key, label, sort, title: sort ? BY_KEY.get(sort).title : 'dereg order' }));
+
 /** The order dtaostats.io shows at "/". */
 export const DEFAULT_VIEW = { key: 'est_yield', suffix: 'u' };
 

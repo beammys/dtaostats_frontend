@@ -22,6 +22,11 @@ export function install({ url, files, headers = {}, now }) {
     replace(h) { u.hash = h; },
   };
   const historyLog = [];
+  const row = () => {
+    const cls = new Set();
+    return { classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) }, scrollIntoView() {} };
+  };
+  const storage = new Map();
   const document = {
     hidden: false,
     body: {
@@ -30,6 +35,8 @@ export function install({ url, files, headers = {}, now }) {
         this._html = h;
         elements.b = /<b[ >]/.test(h) ? { title: '', className: '' } : null;
         elements.tty = h.includes('id="tty"') ? { textContent: '', scrollIntoView() {} } : null;
+        for (const k of Object.keys(elements)) if (k.startsWith('sn')) delete elements[k];
+        for (const m of h.matchAll(/<i id="(sn\d+)"/g)) elements[m[1]] = row();
       },
       get innerHTML() { return this._html; },
     },
@@ -40,7 +47,11 @@ export function install({ url, files, headers = {}, now }) {
   Object.assign(globalThis, {
     location,
     document,
-    history: { pushState: (_s, _t, p) => { historyLog.push(p); const n = new URL(p, u); u.pathname = n.pathname; u.search = n.search; } },
+    history: {
+      pushState: (_s, _t, p) => { historyLog.push(p); const n = new URL(p, u); u.pathname = n.pathname; u.search = n.search; },
+      replaceState: (_s, _t, p) => { const n = new URL(p, u); u.pathname = n.pathname; u.search = n.search; },
+    },
+    localStorage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) },
     window: { scrollY: 0, scrollTo() {}, addEventListener: on, prompt: () => null },
     matchMedia: () => ({ matches: false }),
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
@@ -58,6 +69,8 @@ export function install({ url, files, headers = {}, now }) {
     historyLog,
     elements,
     html: () => document.body.innerHTML,
+    url: () => u,
+    selected: () => Object.keys(elements).filter((k) => k.startsWith('sn') && elements[k].classList.contains('sel')),
     key: (key, more = {}) => fire('keydown', { key, target: { closest: () => null }, getModifierState: () => false, preventDefault() {}, ...more }),
     type(text) { for (const ch of text) this.key(ch); },
   };

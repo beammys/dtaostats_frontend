@@ -77,8 +77,13 @@ test('typed commands: sort, stat, unknown', async () => {
   dom.type('bogus');
   dom.key('Enter');
   assert.match(dom.html(), /bash: bogus: command not found/);
+  dom.key(':');
   dom.key('ArrowUp');
   assert.equal(dom.elements.tty.textContent, 'bogus');
+  dom.key('Escape');
+  dom.key(':');
+  dom.type('grep 72'); // g and p type once a command has started
+  assert.equal(dom.elements.tty.textContent, 'grep 72');
 });
 
 test('no data files: the error is printed in red, and it keeps trying', async () => {
@@ -97,6 +102,47 @@ test('a local file is never mixed with an upstream one', async () => {
   assert.match(dom.html(), /<i id="sn93" class="">.*title="DPY; daily percentage yield of α">  -%<\/u>/);
 });
 
+test('keys with an empty prompt: j/k move, Enter shows the subnet, p pins it, g/G jump', async () => {
+  const dom = await start({ url: 'https://dtaostats.io/', files: path.join(FIXTURES, 'b9651298') });
+  dom.key('j');
+  assert.deepEqual(dom.selected(), ['sn93']);
+  dom.key('j');
+  dom.key('k');
+  dom.key('ArrowDown');
+  assert.deepEqual(dom.selected(), ['sn44']);
+  dom.key('Enter');
+  assert.match(dom.html(), /# <\/span>show 44\nsn44: registered at block 4920350/);
+  dom.key('p');
+  assert.match(dom.html(), /<i id="sn44" class="pinned">[^\n]*\n<i id="sn93"/);
+  assert.equal(dom.url().search, '?pin=44');
+  assert.deepEqual(dom.selected(), ['sn44']); // the cursor survives the redraw
+  dom.key('G');
+  assert.deepEqual(dom.selected(), ['sn78']);
+  dom.key('Escape');
+  assert.deepEqual(dom.selected(), []);
+});
+
+test('cols lays out the chosen columns under a header of their own, and goes into the address', async () => {
+  const dom = await start({ url: 'https://dtaostats.io/', files: path.join(FIXTURES, 'b9651298') });
+  dom.key(':');
+  dom.type('cols sn price est_yield');
+  dom.key('Enter');
+  const lines = dom.html().split('\n');
+  assert.match(lines[3], /^ <a href="snd\.html"[^>]*>SN<\/a>/);
+  assert.match(lines[4], /^<i id="sn93" class=""><a href="#sn93"> 93<\/a>&nbsp;&nbsp;  <a href="https:\/\/taostats\.io\/subnets\/93\/chart"[^>]*>13\.462 mτ\/α<\/a>  10\.8%<\/i>$/);
+  assert.equal(new URLSearchParams(dom.url().search).get('cols'), 'sn,price,est_yield');
+  dom.type('cols all');
+  dom.key('Enter');
+  assert.equal(dom.url().search, '');
+});
+
+test('pins and columns come back from the address', async () => {
+  const dom = await start({ url: 'https://dtaostats.io/snd.html?pin=72,1&cols=sn,tao_in', files: path.join(FIXTURES, 'b9651298') });
+  const ids = [...dom.html().matchAll(/<i id="sn(\d+)"/g)].slice(0, 3).map((m) => Number(m[1]));
+  assert.deepEqual(ids, [72, 1, 2]);
+  assert.match(dom.html(), /<i id="sn72" class="pinned"><a href="#sn72"> 72<\/a>&nbsp;&nbsp;   5278\.3<\/i>/);
+});
+
 test('?watch= sets the refresh interval: at least 10 s, 0 is off', async () => {
   const files = path.join(FIXTURES, 'b9651298');
   assert.equal((await start({ url: 'https://dtaostats.io/?watch=5', files })).timers.at(-1).ms, 10000);
@@ -107,6 +153,7 @@ test('?watch= sets the refresh interval: at least 10 s, 0 is off', async () => {
 
 test('keys: browser shortcuts pass, AltGr types, Enter on a focused link follows it', async () => {
   const dom = await start({ url: 'https://dtaostats.io/', files: path.join(FIXTURES, 'b9651298') });
+  dom.key(':');
   dom.key('x', { ctrlKey: true }); // ctrl-x is the browser's
   dom.key('|', { ctrlKey: true, altKey: true, getModifierState: (m) => m === 'AltGraph' });
   assert.equal(dom.elements.tty.textContent, '|');

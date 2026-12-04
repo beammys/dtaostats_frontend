@@ -67,7 +67,7 @@ for (const capture of captures()) {
     const snap = prepare(load(capture).snap);
     for (const page of pages(capture).filter((p) => !p.startsWith('mprice'))) {
       const want = [...read(capture, page).matchAll(/<i id="sn(\d+)" class="([^"]*)"/g)];
-      const got = rows(snap, viewFromPath(page));
+      const got = rows(snap, viewFromPath(page)).lines;
       assert.deepEqual(got.map((r) => r.sn), want.map((m) => Number(m[1])), page);
       assert.deepEqual(got.map((r) => r.cls), want.map((m) => m[2]), page);
     }

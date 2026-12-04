@@ -84,3 +84,11 @@ s.cursor {
 @keyframes blink {
 	50% { background: transparent; }
 }
+/* the keyboard cursor looks like the mouse; pinned lines are boxed */
+i.sel, i.sel * {
+	color: black;
+	background: #0f0 !important;
+}
+i.pinned {
+	outline: 1px dotted #0d0;
+}

@@ -2,7 +2,7 @@
 // Pure functions: no DOM, so the tests compare the output with captured pages.
 
 import { f, s, fixed, d0 } from './fmt.js';
-import { COLUMNS, HEADER_TAIL, sortRows, highlighted } from './columns.js';
+import { COLUMNS, GROUPS, HEADER_TAIL, sortRows, highlighted } from './columns.js';
 import { derive, marker, totals, isImmune } from './derive.js';
 
 const PROMPT = '(.venv) root@dtaostats.io:/var/www/html# ';
@@ -65,47 +65,78 @@ function equilibriumText(eq) {
     `would lead to equilibrium between price and liquidation price at ${fixed(eq.price * 1000, 2)} mτ/α`;
 }
 
-/** One subnet line, without the surrounding <i> element. */
-export function rowText(r, snap) {
+/**
+ * One subnet line in parts: [[group, html], ...]. Joined, the parts are the
+ * live page's line; apart, `cols` can lay out a subset (see GROUPS).
+ */
+export function rowParts(r, snap) {
   const sn = r.sn;
   const mk = marker(r, snap);
-  let out = `<a href="#sn${sn}">${s(sn, 3)}</a>`;
-  if (!mk) out += NBSP + NBSP;
-  else if (mk.sign === '+') out += u(mk.title, '+') + NBSP;
-  else out += u(mk.title, mk.sign);
+  let first = `<a href="#sn${sn}">${s(sn, 3)}</a>`;
+  if (!mk) first += NBSP + NBSP;
+  else if (mk.sign === '+') first += u(mk.title, '+') + NBSP;
+  else first += u(mk.title, mk.sign);
 
   const mcap = has(r.mcap) ? `mcap: ${fixed(r.mcap / 1000, 1)}kτ` : 'mcap: -';
-  out += `<a href="https://taostats.io/subnets/${sn}/chart" class="" title="${mcap}">${num(r.trading_price ?? r.price, 0, 3, 1000)}${MTAO}</a>`;
-  out += ' ' + num(r.moving_price, 6, 3, 1000) + MTAO;
-  out += ' ' + (r.dereg ?? '').padEnd(4); // "now", "16H", "9.3H"
-  out += num(r.low_price, 6, 1, 1000) + MTAO + '=' + num(r.low_ratio, 4, 1) + '%';
-  out += ' ' + num(r.eq_price, 8, 4, 1000);
-  out += ' ' + num(r.tao_in, 8, 1);
-  out += ' ' + num(r.alpha_in, 7, 1, 1e-3);
-  out += ' ' + num(r.alpha_held, 7, 1, 1e-3);
-  out += r.alpha_protocol ? '/' + f(r.alpha_protocol / 1000, 4, 1) : '     '; // blank when 0 (or unknown)
-
   const burned = num(r.alpha_burned, 6, 1, 1e-3) + '=' + num(r.burn_ratio, 4, 1) + '%';
-  out += ' ' + (has(r.alpha_out, r.alpha_held, r.alpha_burned)
-    ? u(`${d0(r.alpha_out)} α out - ${d0(r.alpha_held)} α held = ${d0(r.alpha_burned)} α burned`, burned)
-    : burned);
-
-  out += ' ' + (has(r.alpha_ratio)
-    ? r.alpha_ratio >= 1 ? `${f(r.alpha_ratio, 4, 2)}:1.00` : `1.00:${f(1 / r.alpha_ratio, 4, 2)}`
-    : s('-', 9));
-  out += ' ' + num(r.tao_locked, 9, 1);
-  out += ' ' + num(r.tao_dereg_excess, 6, 1);
-
   const liq = num(r.liq_price, 6, 2, 1000) + MTAO + '=' + num(r.liq_ratio, 5, 1) + '%';
-  out += ' ' + (r.equilibrium ? u(equilibriumText(r.equilibrium), liq) : liq);
+  return [
+    ['sn', first],
+    ['price', `<a href="https://taostats.io/subnets/${sn}/chart" class="" title="${mcap}">${num(r.trading_price ?? r.price, 0, 3, 1000)}${MTAO}</a>`],
+    ['mprice', ' ' + num(r.moving_price, 6, 3, 1000) + MTAO],
+    ['dereg', ' ' + (r.dereg ?? '').padEnd(4)], // "now", "16H", "9.3H"
+    ['low', num(r.low_price, 6, 1, 1000) + MTAO + '=' + num(r.low_ratio, 4, 1) + '%'],
+    ['eqprice', ' ' + num(r.eq_price, 8, 4, 1000)],
+    ['tao_in', ' ' + num(r.tao_in, 8, 1)],
+    ['alpha_in', ' ' + num(r.alpha_in, 7, 1, 1e-3)],
+    ['alpha_held', ' ' + num(r.alpha_held, 7, 1, 1e-3) +
+      (r.alpha_protocol ? '/' + f(r.alpha_protocol / 1000, 4, 1) : '     ')], // blank when 0 (or unknown)
+    ['burned', ' ' + (has(r.alpha_out, r.alpha_held, r.alpha_burned)
+      ? u(`${d0(r.alpha_out)} α out - ${d0(r.alpha_held)} α held = ${d0(r.alpha_burned)} α burned`, burned)
+      : burned)],
+    ['ratio', ' ' + (has(r.alpha_ratio)
+      ? r.alpha_ratio >= 1 ? `${f(r.alpha_ratio, 4, 2)}:1.00` : `1.00:${f(1 / r.alpha_ratio, 4, 2)}`
+      : s('-', 9))],
+    ['tao_locked', ' ' + num(r.tao_locked, 9, 1)],
+    ['dereg_excess', ' ' + num(r.tao_dereg_excess, 6, 1)],
+    ['liq', ' ' + (r.equilibrium ? u(equilibriumText(r.equilibrium), liq) : liq)],
+    ['root_prop', ' ' + num(r.root_prop, 5, 3)],
+    ['apy', ' ' + yields(r)],
+    ['price_drop', num(r.drop_1d, 5, 1) + '%' + num(r.drop_7d, 5, 1) + '%' + num(r.drop_28d, 5, 1) + '%'],
+    ['net_yield', num(r.net_yield, 6, 1) + '%'],
+    ['miner_burn', num(r.miner_burn, 6, 1) + '%'],
+    ['est_yield', num(r.est_yield, 6, 1) + '%'],
+  ];
+}
 
-  out += ' ' + num(r.root_prop, 5, 3);
-  out += ' ' + yields(r);
-  out += num(r.drop_1d, 5, 1) + '%' + num(r.drop_7d, 5, 1) + '%' + num(r.drop_28d, 5, 1) + '%';
-  out += num(r.net_yield, 6, 1) + '%';
-  out += num(r.miner_burn, 6, 1) + '%';
-  out += num(r.est_yield, 6, 1) + '%';
-  return out;
+/** One subnet line, without the surrounding <i> element. */
+export function rowText(r, snap) {
+  return rowParts(r, snap).map(([, html]) => html).join('');
+}
+
+/** Width on screen: 💀 takes two cells, as the live page assumes. */
+export const cells = (text) => [...text].reduce((n, ch) => n + (/\p{Extended_Pictographic}/u.test(ch) ? 2 : 1), 0);
+
+/**
+ * Lay out a subset of the groups as columns: each part loses its leading
+ * blanks and is right-aligned to the widest value or label of its group.
+ * Returns {header, lines} (lines in the order of `parts`).
+ */
+export function layout(parts, groups, view) {
+  const other = view.suffix === 'd' ? 'u' : 'd';
+  const trim = (html) => html.replace(/^(?: |&nbsp;)+/, '');
+  const widths = groups.map((g) => Math.max(cells(g.label), ...parts.map((p) => cells(plain(trim(p.get(g.key)))))));
+  const pad = (html, w, left) => {
+    const fill = ' '.repeat(Math.max(0, w - cells(plain(html))));
+    return left ? html + fill : fill + html;
+  };
+  // the subnet number stays at the left edge, the rest is right-aligned
+  const header = groups.map((g, i) => {
+    const label = g.sort ? `<a href="${g.sort}${other}.html" title="${esc(g.title)}">${esc(g.label)}</a>` : esc(g.label);
+    return g.key === 'sn' ? pad(' ' + label, widths[i], true) : pad(label, widths[i]);
+  }).join(' ');
+  const lines = parts.map((p) => groups.map((g, i) => pad(trim(p.get(g.key)), widths[i], g.key === 'sn')).join(' '));
+  return { header, lines };
 }
 
 /** The line under the table. */
@@ -136,37 +167,50 @@ export function prepare(snap) {
 }
 
 /**
- * The subnet lines of one view: [{sn, cls, html}] in display order.
- * `filter` (optional) is called with the derived record and the line as
- * plain text, and keeps the lines it returns true for.
+ * The subnet lines of one view: {header, lines: [{sn, cls, html}]} in
+ * display order. Options:
+ *   filter(record, text)  keep the lines it returns true for
+ *   pins: [sn]            these first, in this order
+ *   cols: [group key]     lay out only these groups (null: the live line)
  */
-export function rows(prepared, view, filter) {
-  const sorted = sortRows(prepared.rows, view, prepared);
+export function rows(prepared, view, opts = {}) {
+  let sorted = sortRows(prepared.rows, view, prepared);
   const marked = highlighted(sorted, view);
-  const out = [];
-  for (const r of sorted) {
-    const inner = rowText(r, prepared);
-    if (filter && !filter(r, plain(inner))) continue;
-    const cls = marked.has(r.sn) ? 'highlight' : '';
-    out.push({ sn: r.sn, cls, html: `<i id="sn${r.sn}" class="${cls}">${inner}</i>` });
+  const pins = (opts.pins ?? []).filter((sn) => sorted.some((r) => r.sn === sn));
+  if (pins.length) {
+    const bySn = new Map(sorted.map((r) => [r.sn, r]));
+    sorted = pins.map((sn) => bySn.get(sn)).concat(sorted.filter((r) => !pins.includes(r.sn)));
   }
-  return out;
+  const kept = [];
+  for (const r of sorted) {
+    const parts = rowParts(r, prepared);
+    const text = parts.map(([, h]) => h).join('');
+    if (!opts.filter || opts.filter(r, plain(text))) kept.push({ r, parts: new Map(parts), text });
+  }
+  const groups = opts.cols ? GROUPS.filter((g) => opts.cols.includes(g.key)) : null;
+  const custom = groups && groups.length < GROUPS.length ? layout(kept.map((k) => k.parts), groups, view) : null;
+  const lines = kept.map(({ r, text }, i) => {
+    const cls = [marked.has(r.sn) && 'highlight', pins.includes(r.sn) && 'pinned'].filter(Boolean).join(' ');
+    return { sn: r.sn, cls, html: `<i id="sn${r.sn}" class="${cls}">${custom ? custom.lines[i] : text}</i>` };
+  });
+  return { header: custom ? custom.header : headerLine(view), lines };
 }
 
 /**
  * The whole body of the page, as dtaostats.io serves it for this view.
  * opts.origin: where the data files are linked from in the disclaimer.
  * opts.filter, opts.grep: keep only some lines, and show the pattern on the
- * command line as a pipe into grep.
+ * command line as a pipe into grep; opts.pins, opts.cols: see rows().
  */
 export function body(prepared, view, opts = {}) {
   const origin = opts.origin ?? 'https://dtaostats.io';
+  const shown = rows(prepared, view, opts);
   const lines = [
     `<span>${PROMPT}date --utc</span>`,
     `<b>${dateUtc(prepared.time)}</b>`,
     `<span>${PROMPT}python tokenomics.py --step 20${opts.grep ? esc(` | grep -iE '${opts.grep}'`) : ''}</span>`,
-    headerLine(view),
-    ...rows(prepared, view, opts.filter).map((r) => r.html),
+    shown.header,
+    ...shown.lines.map((r) => r.html),
     `<b>${totalsLine(prepared.rows, prepared)}</b>`,
     `<span>${PROMPT}echo "$DISCLAIMER"</span>`,
     `<i style="width:100%;white-space:pre-line;">The information presented here does not constitute financial advice, and may contain errors. Use at your own risk, do your own research. For detailed calculations please use the numbers in the CSV at <a href="${origin}/dtaostats.csv">${origin}/dtaostats.csv</a> or the JSON at <a href="${origin}/dtaostats.json">${origin}/dtaostats.json</a>, as they have more decimals than those presented here.</i>`,

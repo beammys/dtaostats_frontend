@@ -1,15 +1,14 @@
-# dtaostats frontend
+# dtaostats frontend (power user)
 
 A static page that renders `dtaostats.json` and `dtaostats.csv` the way
-[dtaostats.io](https://dtaostats.io) does: the same terminal session, the
-same lines, the same links and tooltips, the same pre-sorted pages. It is
-plain HTML, CSS and JavaScript modules, served by the official nginx image.
-There is no build step and nothing to install.
+[dtaostats.io](https://dtaostats.io) does, and then lets you work with the
+numbers from the keyboard like in `less` or `vi`: move a cursor over the
+subnets, open one to see every number behind its line, pin the ones you
+watch, choose the columns, grep, sort, and keep it all in the address to
+share. Plain HTML, CSS and JavaScript modules, served by the official nginx
+image; no build step, nothing to install.
 
-What it adds is behind the terminal: the last prompt takes commands
-(`sort`, `grep`, `stat`, `watch`, ...), the page refreshes itself, and the
-date line tells how old the data is. Until you type, the screen is the live
-page.
+Until you press a key, the screen is the live page, line for line.
 
 ## Run
 
@@ -117,38 +116,71 @@ little at their edges.
 
 ## What is new
 
-All of it stays out of sight until used:
+All of it stays out of sight until used.
 
-- **Sorting in the browser.** Header links work as before, but the page
-  re-sorts in place and puts the page name (`/priced.html`) in the address,
-  so links and the back button behave as on the live site. `alpha_heldd.html`
-  and `alpha_heldu.html`, which are 404 on dtaostats.io, work here.
-- **The prompt.** The last line `(.venv) root@dtaostats.io:/var/www/html# `
-  has a cursor; type and press Enter (on a touch screen, tap it):
+### Keys
 
-  ```
-  help                      the list below
-  sort [COLUMN [asc|desc]]  same as clicking a header; no COLUMN lists them
-  grep [PATTERN]            keep lines: subnets "1 19 64", "120-133", "sn72",
-                            or a regular expression on the line: "💀", "now"
-  stat                      data block, age, source (local/upstream), errors
-  watch [SECONDS|off]       how often to check for new data
-  refresh                   check now
-  ls                        the page names
-  clear                     front page order, no grep, clear the screen
-  ```
+With an empty prompt:
 
-  `grep` shows on the command line as `python tokenomics.py --step 20 | grep
-  -iE '72 93'`. Keys: `/` starts a grep, `Esc` drops it, `↑`/`↓` recall
-  commands. Command output prints above the prompt like in a shell.
+| Key | |
+|---|---|
+| `j` / `↓`, `k` / `↑` | move the cursor down / up the lines (it looks like the mouse hover) |
+| `g`, `G` | first, last line |
+| `Enter` or `o` | `show` the subnet under the cursor |
+| `p` | pin / unpin it |
+| `/` | start a `grep` |
+| `:` or any other letter | start a command; from then on every key types |
+| `?` | help |
+| `Esc` | drop the cursor and the grep |
+
+While typing: `Enter` runs, `Esc` cancels, `↑` / `↓` recall earlier
+commands. On a touch screen, tap the prompt.
+
+### Commands
+
+The last line `(.venv) root@dtaostats.io:/var/www/html# ` is a prompt;
+output prints above it like in a shell.
+
+```
+show SN                     every number of one subnet at full precision, with
+                            its unit and where it comes from; registration, immunity
+cols                        list the column groups, * = shown
+cols sn price tao_in        show just these, under a header of their own
+cols -apy -price_drop       hide some; cols +apy brings one back; cols all
+pin 72 93 / unpin [SN...]   keep subnets at the top whatever the order (boxed)
+sort [COLUMN [asc|desc]]    same as clicking a header; no COLUMN lists them
+grep [PATTERN]              keep lines: "1 19 64", "120-133", "sn72", or a
+                            regular expression on the line: "💀", "now"
+stat                        data block, age, source (local/upstream), errors
+watch [SECONDS|off]         how often to check for new data (default 60)
+refresh, ls, clear, help
+```
+
+`grep` shows on the command line as `python tokenomics.py --step 20 | grep
+-iE '72 93'`. With `cols`, the chosen groups are laid out as columns:
+each value right-aligned to the widest value or label, headers still link
+to the sort pages. With all columns on, the line is the live page's line.
+
+### State you can share
+
+The sort is the page name (`/priced.html`), as on the live site; grep,
+columns and pins go into the query (`/tao_ind.html?pin=72,93&cols=sn,price,tao_in`),
+so any view is a link. Pins and columns are also kept in the browser for
+the next visit.
+
+### Also
+
+- **Sorting in the browser.** Header links re-sort in place; the back button
+  works; `alpha_heldd.html` and `alpha_heldu.html`, 404 on dtaostats.io,
+  work.
 - **Auto-refresh.** The files are checked every 60 s (not while the tab is
   hidden); the page is redrawn only when the block or time changes, keeping
-  scroll position, sort, grep and the `#snN` mark.
+  scroll position, cursor, sort, grep, pins and the `#snN` mark.
 - **Data age.** Hover over the date for the block and how old the data is;
-  the date turns red (the live CSS's own `.problem` class) when the data is
-  older than 15 minutes or a check failed. `stat` prints the details.
-- Either file alone is enough; whatever it lacks prints as `-` in the width
-  of its column, so the columns stay under their headers.
+  the date turns red (the live CSS's `.problem` class) when the data is
+  older than 15 minutes or a check failed.
+- Either file alone is enough; what it lacks prints as `-` in the width of
+  its column.
 
 ## Data
 
@@ -195,7 +227,7 @@ in case a backend moves to a new schema.
 node --test                 # Node 20+, offline, no dependencies
 ```
 
-102 tests. The fixtures in `test/fixtures/` are dtaostats.io captures: for
+109 tests. The fixtures in `test/fixtures/` are dtaostats.io captures: for
 each, `dtaostats.json`, `dtaostats.csv` and the HTML the site served at the
 same block.
 
@@ -210,12 +242,13 @@ same block.
   -12.7500 and sn43's APY as 40.7500 (9,651,457); these print -5.8%,
   -12.8%, 40.8% where the live page, working from the unrounded values,
   printed -5.7%, -12.7%, 40.7%.
-- `data`, `derive`, `columns`, `fmt`, `tty` tests: parsing (JSON only, CSV
-  only, both, CRLF, quotes), the inferred rules, stable sorting with ties,
-  Python number formatting, the commands.
+- `data`, `derive`, `columns`, `fmt`, `tty`, `detail` tests: parsing (JSON
+  only, CSV only, both, CRLF, quotes), the inferred rules, stable sorting
+  with ties, Python number formatting, every command, `show`.
 - `app.test.js` runs `www/js/app.js` against a small fake browser: start-up
-  on a sorted page, header clicks, typing commands, stale data, missing files,
-  no mixing of local and upstream files.
+  on a sorted page, header clicks, typing commands, the navigation keys,
+  pins and columns in the address, stale data, missing files, no mixing of
+  local and upstream files.
 
 ## Files
 
@@ -223,14 +256,15 @@ same block.
 docker-compose.yml              nginx:1.27-alpine, ./www, ./data, the config below
 nginx/templates/default.conf.template   data from ./data or upstream, page names, /healthz
 www/index.html                  the document shell
-www/style.css                   dtaostats.io's style.css, plus the cursor
+www/style.css                   dtaostats.io's style.css, plus prompt cursor, line cursor, pins
 www/js/fmt.js                   Python's %W.Pf
 www/js/data.js                  reading and merging the two files
 www/js/derive.js                values the files do not hold (rules documented here)
 www/js/columns.js               header, page names, sort orders, highlights
-www/js/render.js                the page body as HTML text (pure, tested)
+www/js/render.js                the page body as HTML text, and the `cols` layout (pure, tested)
 www/js/filter.js, tty.js        grep and the commands (pure, tested)
-www/js/app.js                   fetch, refresh, draw, keys
+www/js/detail.js                `show` (pure, tested)
+www/js/app.js                   fetch, refresh, draw, keys, address and storage
 test/                           node --test suites, fixtures, helpers
 ```
 
